@@ -46,6 +46,7 @@ steps:
       secureFile: 'shreeya-appservice-learn-2026 (1).PublishSettings'
     displayName: 'Download publish profile'
 
+  
   - task: AzureRmWebAppDeployment@4
     displayName: 'Deploy to Linux App Service'
     inputs:
@@ -54,5 +55,4 @@ steps:
       PublishProfilePassword: '$(PublishProfilePassword)'
       WebAppName: 'shreeya-appservice-learn-2026'
       packageForLinux: '$(Build.ArtifactStagingDirectory)/app.zip'
-      enableCustomDeployment: true
-      DeploymentType: 'zipDeploy'
+
