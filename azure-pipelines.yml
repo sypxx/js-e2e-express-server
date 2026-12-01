@@ -9,48 +9,127 @@ variables:
   nodeVersion: '18.x'
 
 steps:
+  # Install Node.js
   - task: UseNode@1
     inputs:
-      version: $(nodeVersion)
+      version: '$(nodeVersion)'
     displayName: 'Install Node.js'
 
-  - script: npm install
+  # Install dependencies
+  - script: |
+      npm ci
     displayName: 'Install dependencies'
 
-  - script: npm run build
+  # Build project
+  - script: |
+      npm run build
     displayName: 'Build project'
 
-  - script: npm test
+  # Run tests
+  - script: |
+      npm test
     displayName: 'Run tests'
 
+  # Prepare application files
+  - task: CopyFiles@2
+    inputs:
+      sourceFolder: '$(Build.SourcesDirectory)'
+      contents: |
+        package.json
+        package-lock.json
+        src/**
+        public/**
+      targetFolder: '$(Build.ArtifactStagingDirectory)/app'
+    displayName: 'Copy project files'
+
+  # Install production dependencies in deployment folder
+  - script: |
+      npm ci --omit=dev
+    workingDirectory: '$(Build.ArtifactStagingDirectory)/app'
+    displayName: 'Install production dependencies'
+
+  # Create ZIP package
   - task: ArchiveFiles@2
     inputs:
-      rootFolderOrFile: '$(Build.SourcesDirectory)'
+      rootFolderOrFile: '$(Build.ArtifactStagingDirectory)/app'
       includeRootFolder: false
-      archiveType: zip
+      archiveType: 'zip'
       archiveFile: '$(Build.ArtifactStagingDirectory)/app.zip'
       replaceExistingArchive: true
-    displayName: 'Package application'
+    displayName: 'Create deployment ZIP'
 
+  # Publish artifact
   - task: PublishPipelineArtifact@1
     inputs:
       artifactName: 'nodejs-app'
       targetPath: '$(Build.ArtifactStagingDirectory)/app.zip'
     displayName: 'Publish pipeline artifact'
 
+  # Download secure publish profile
   - task: DownloadSecureFile@1
     name: publishProfile
     inputs:
       secureFile: 'shreeya-appservice-learn-2026 (1).PublishSettings'
-    displayName: 'Download publish profile'
+    displayName: 'Download App Service publish profile'
 
-  - task: AzureRmWebAppDeployment@4
-    displayName: 'Deploy to Linux App Service'
-    inputs:
-      ConnectionType: 'PublishProfile'
-      PublishProfilePath: '$(publishProfile.secureFilePath)'
-      PublishProfilePassword: '$(PublishProfilePassword)'
-      WebAppName: 'shreeya-appservice-learn-2026'
-      packageForLinux: '$(Build.ArtifactStagingDirectory)/app.zip'
-      enableCustomDeployment: true
-      DeploymentType: 'zipDeploy'
+  # Deploy using the ZipDeploy publishing profile
+  - script: |
+      python3 <<'PY'
+      import os
+      import base64
+      import urllib.request
+      import urllib.error
+      import xml.etree.ElementTree as ET
+
+      profile_path = os.environ["PUBLISH_SETTINGS_FILE"]
+      zip_path = os.environ["ZIP_PATH"]
+
+      root = ET.parse(profile_path).getroot()
+
+      profiles = [
+          p for p in root.findall(".//publishProfile")
+          if p.get("publishMethod", "").lower() == "zipdeploy"
+      ]
+
+      if not profiles:
+          raise SystemExit("No ZipDeploy publishing profile was found.")
+
+      profile = profiles[0]
+      publish_url = profile.get("publishUrl", "")
+      username = profile.get("userName", "")
+      password = profile.get("userPWD", "")
+
+      if not all([publish_url, username, password]):
+          raise SystemExit("The ZipDeploy profile is missing required credentials.")
+
+      publish_url = publish_url.replace("https://", "").replace("http://", "").split("/")[0]
+
+      url = f"https://{publish_url}/api/zipdeploy"
+
+      credentials = base64.b64encode(
+          f"{username}:{password}".encode()
+      ).decode()
+
+      with open(zip_path, "rb") as package:
+          request = urllib.request.Request(
+              url,
+              data=package.read(),
+              headers={
+                  "Authorization": f"Basic {credentials}",
+                  "Content-Type": "application/zip"
+              },
+              method="POST"
+          )
+
+      print("Uploading ZIP package to Azure App Service...")
+
+      try:
+          with urllib.request.urlopen(request, timeout=300) as response:
+              print(f"Deployment request accepted. HTTP status: {response.status}")
+      except urllib.error.HTTPError as error:
+          raise SystemExit(f"Deployment failed. HTTP status: {error.code}")
+      PY
+    env:
+      PUBLISH_SETTINGS_FILE: $(publishProfile.secureFilePath)
+      ZIP_PATH: $(Build.ArtifactStagingDirectory)/app.zip
+    displayName: 'Deploy to Linux App Service using ZipDeploy'
