@@ -1,3 +1,4 @@
+
 trigger:
   - main
 
@@ -8,40 +9,47 @@ variables:
   nodeVersion: '18.x'
 
 steps:
-  # Install Node.js
   - task: UseNode@1
     inputs:
       version: $(nodeVersion)
     displayName: 'Install Node.js'
 
-  # Install dependencies
-  - script: |
-      npm install
+  - script: npm install
     displayName: 'Install dependencies'
 
-  # Build the project
-  - script: |
-      npm run build
+  - script: npm run build
     displayName: 'Build project'
 
-  # Run tests
-  - script: |
-      npm test
+  - script: npm test
     displayName: 'Run tests'
 
-  # Copy project files to artifact staging directory
-  - task: CopyFiles@2
+  - task: ArchiveFiles@2
     inputs:
-      sourceFolder: '$(Build.SourcesDirectory)'
-      contents: |
-        src/**
-        public/**
-      targetFolder: '$(Build.ArtifactStagingDirectory)'
-    displayName: 'Copy project files'
+      rootFolderOrFile: '$(Build.SourcesDirectory)'
+      includeRootFolder: false
+      archiveType: zip
+      archiveFile: '$(Build.ArtifactStagingDirectory)/app.zip'
+      replaceExistingArchive: true
+    displayName: 'Package application'
 
-  # Publish pipeline artifact
   - task: PublishPipelineArtifact@1
     inputs:
       artifactName: 'nodejs-app'
-      targetPath: '$(Build.ArtifactStagingDirectory)'
+      targetPath: '$(Build.ArtifactStagingDirectory)/app.zip'
     displayName: 'Publish pipeline artifact'
+
+  - task: DownloadSecureFile@1
+    name: publishProfile
+    inputs:
+      secureFile: 'shreeya-appservice-learn-2026 (1).PublishSettings'
+    displayName: 'Download publish profile'
+
+  - task: AzureRmWebAppDeployment@4
+    inputs:
+      ConnectionType: 'PublishProfile'
+      PublishProfilePath: '$(publishProfile.secureFilePath)'
+      PublishProfilePassword: '$(PublishProfilePassword)'
+      WebAppName: 'shreeya-appservice-learn-2026'
+      Package: '$(Build.ArtifactStagingDirectory)/app.zip'
+      DeploymentType: 'zipDeploy'
+    displayName: 'Deploy to Azure App Service'
