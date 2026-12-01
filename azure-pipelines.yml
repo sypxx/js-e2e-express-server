@@ -38,6 +38,7 @@ steps:
       targetPath: '$(Build.ArtifactStagingDirectory)/app.zip'
     displayName: 'Publish pipeline artifact'
 
+ 
   - task: DownloadSecureFile@1
     name: publishProfile
     inputs:
@@ -45,11 +46,11 @@ steps:
     displayName: 'Download publish profile'
 
   - task: AzureRmWebAppDeployment@4
+    displayName: 'Deploy to Linux App Service'
     inputs:
       ConnectionType: 'PublishProfile'
       PublishProfilePath: '$(publishProfile.secureFilePath)'
       PublishProfilePassword: '$(PublishProfilePassword)'
       WebAppName: 'shreeya-appservice-learn-2026'
-      Package: '$(Build.ArtifactStagingDirectory)/app.zip'
-      DeploymentType: 'zipDeploy'
-    displayName: 'Deploy to Azure App Service'
+      packageForLinux: '$(Build.ArtifactStagingDirectory)/app.zip'
+
